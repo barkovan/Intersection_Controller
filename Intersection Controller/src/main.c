@@ -240,10 +240,49 @@ int main(int argc, char** argv) {
         deltaTime = (float)(currentTime - lastTime);
         lastTime = currentTime;
 
-        if (currentState == STATE_SIMULATION && !isPauseMode && !isEndgame) {
+        bool measureFrame = (currentState == STATE_SIMULATION && !isPauseMode && !isEndgame); // чтобы на паузе у нас не велась статистика
+
+        if (measureFrame) {
+
+            // счетчик для updateVehicles
+            static double totalVehicleTime = 0.0;
+            static int measuredFrames = 0;
+
+            double startTime = glfwGetTime();
             updateVehicles(deltaTime);
+            double endTime = glfwGetTime();
+
+            totalVehicleTime += endTime - startTime;
+            measuredFrames++;
+
+            // для спавна машин
+            static double totalSpawnTime = 0.0;
+
+            double spawnStart = glfwGetTime();
             spawnLogic(deltaTime);
+            totalSpawnTime += glfwGetTime() - spawnStart;
+
+            // для светофоров
+            static double totalLightTime = 0.0;
+
+            double lightStart = glfwGetTime();
             updateTrafficLights(deltaTime);
+            totalLightTime += glfwGetTime() - lightStart;
+
+            if (measuredFrames == 300) {
+                double vehicleUs = totalVehicleTime * 1000000.0 / measuredFrames;
+                double spawnUs = totalSpawnTime * 1000000.0 / measuredFrames;
+                double lightUs = totalLightTime * 1000000.0 / measuredFrames;
+
+                printf("updateVehicles      | %d frames | %.3f us/frame\n", measuredFrames, vehicleUs);
+                printf("spawnLogic          | %d frames | %.3f us/frame\n", measuredFrames, spawnUs);
+                printf("updateTrafficLights | %d frames | %.3f us/frame\n\n", measuredFrames, lightUs);
+
+                totalVehicleTime = 0.0;
+                totalSpawnTime = 0.0;
+                totalLightTime = 0.0;
+                measuredFrames = 0;
+            }
 
             int targetCars;
             if (currentLevel == 1) targetCars = 20;      // Easy
@@ -272,7 +311,30 @@ int main(int argc, char** argv) {
             }
         }
 
+        // таймер для render
+        static double totalRenderTime = 0.0;
+        static int renderFrames = 0;
+
+        double renderStart = 0.0;
+        if (measureFrame) {
+            renderStart = glfwGetTime();
+        }
+
         render();
+
+        if (measureFrame) {
+            totalRenderTime += glfwGetTime() - renderStart;
+            renderFrames++;
+
+            if (renderFrames == 300) {
+                double renderUs = totalRenderTime * 1000000.0 / renderFrames;
+                printf("render              | %d frames | %.3f us/frame\n\n", renderFrames, renderUs);
+
+                totalRenderTime = 0.0;
+                renderFrames = 0;
+            }
+        }
+
         glfwSwapBuffers(window);
         glfwPollEvents();
         limit_fps(60);
