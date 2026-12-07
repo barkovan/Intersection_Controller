@@ -17,6 +17,6 @@ void drawText(GLuint fontBase, float x, float y, const char* text);
 void render(void);
 void drawVehicle(Vehicle* v);
 
-void updateTrafficLights(void);
+void updateTrafficLights(float dt);
 
 #endif

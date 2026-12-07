@@ -17,6 +17,10 @@ void loadLevel(int levelId) {
     for (int y = 0; y < MAP_HEIGHT; y++) {
         for (int x = 0; x < MAP_WIDTH; x++) {
             spawnTimers[y][x] = 0.0f;
+            spawnMinDelay[y][x] = spawnMaxDelay[y][x] = 0.0f;
+            trafficLightTimer[y][x] = 0.0f;
+            yellowToGreen[y][x] = false;
+            isBonusPending[y][x] = 0;
         }
     }
 
@@ -292,4 +296,14 @@ void loadLevel(int levelId) {
             gameMap[11][x] = TILE_BUSH_HOR;
         }
     }
+}
+
+void startLevel(int levelId) {
+    loadLevel(levelId);
+    currentLevel = levelId;
+    carsPassedCount = 0;
+    lives = 3;
+    gameTimer = autoSaveTimer = 0.0f;
+    isPauseMode = 1;
+    isEndgame = false;
 }

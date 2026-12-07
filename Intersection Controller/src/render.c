@@ -477,12 +477,12 @@ void drawVehicle(Vehicle* v) {
 // ========== СВЕТОФОРЫ ==========
 
 // Переключает жёлтый сигнал в зелёный или красный по истечении YELLOW_DURATION
-void updateTrafficLights(void) {
-    double now = glfwGetTime();
+void updateTrafficLights(float dt) {
     for (int y = 0; y < MAP_HEIGHT; y++) {
         for (int x = 0; x < MAP_WIDTH; x++) {
             if (gameMap[y][x] == TILE_TRAFFIC_LIGHT_YELLOW) {
-                if (now - trafficLightTimer[y][x] >= YELLOW_DURATION) {
+                trafficLightTimer[y][x] -= dt;
+                if (trafficLightTimer[y][x] <= 0.0f) {
                     if (yellowToGreen[y][x]) {
                         gameMap[y][x] = TILE_TRAFFIC_LIGHT_GREEN;
                     } else {

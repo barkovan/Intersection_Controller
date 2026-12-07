@@ -64,6 +64,7 @@ extern int mouseX, mouseY;
 extern int currentLevel;
 extern int isPauseMode;
 
+extern float autoSaveTimer;
 extern float gameTimer; // таймер
 extern bool isEndgame;
 
@@ -103,7 +104,7 @@ extern int gameMap[MAP_HEIGHT][MAP_WIDTH];
 
 extern int currentBrush; // текущая плитка
 
-#define YELLOW_DURATION 1.0   // длительность жёлтого сигнала (сек)
+#define YELLOW_DURATION 1.0f   // длительность жёлтого сигнала (сек)
 
 extern float spawnTimers[MAP_HEIGHT][MAP_WIDTH]; // таймеры спавнеров
 extern int isBonusPending[MAP_HEIGHT][MAP_WIDTH];
@@ -167,27 +168,6 @@ typedef struct Vehicle {
 extern Vehicle* vehicleList;
 
 // Для сохранения состояния игры
-#define MAX_VEHICLES 20
-
-// Структура для сохранения
-typedef struct {
-    int level;
-    float gameTimer;
-    int carsPassed;
-    int lives;
-    int map[MAP_HEIGHT][MAP_WIDTH];
-    float trafficTimer[MAP_HEIGHT][MAP_WIDTH];
-    bool  yellowToGreenMap[MAP_HEIGHT][MAP_WIDTH];
-    float spawnTimersMap[MAP_HEIGHT][MAP_WIDTH];
-    int vehicleCount;
-    struct {
-        float x, y;
-        float speed;
-        int dirX, dirY;
-        int canTurn;
-    } vehicles[MAX_VEHICLES];
-} GameSave;
-
 void saveGame(const char* filename);
 bool loadGame(const char* filename);
 

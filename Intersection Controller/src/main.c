@@ -243,13 +243,7 @@ int main(int argc, char** argv) {
         if (currentState == STATE_SIMULATION && !isPauseMode && !isEndgame) {
             updateVehicles(deltaTime);
             spawnLogic(deltaTime);
-            updateTrafficLights();
-
-            autoSaveTimer += deltaTime;
-            if (autoSaveTimer >= 5.0f) {
-                saveGame("save.dat");
-                autoSaveTimer = 0.0f;
-            }
+            updateTrafficLights(deltaTime);
 
             int targetCars;
             if (currentLevel == 1) targetCars = 20;      // Easy
@@ -263,11 +257,18 @@ int main(int argc, char** argv) {
                 initEndgameButtons();
             }
 
-            if (currentLevel != 0 && carsPassedCount >= targetCars) {
+            else if (currentLevel != 0 && carsPassedCount >= targetCars) {
                 addHighScore(currentLevel, gameTimer);
                 saveHighScores();
                 isEndgame = 1;
                 initEndgameButtons();
+            }
+            else {
+                autoSaveTimer += deltaTime;
+                if (autoSaveTimer >= 5.0f) {
+                    saveGame("save.dat");
+                    autoSaveTimer = 0.0f;
+                }
             }
         }
 
@@ -277,7 +278,8 @@ int main(int argc, char** argv) {
         limit_fps(60);
     }
 
-    saveGame("save.dat");
+    if (currentState == STATE_SIMULATION && !isEndgame) 
+        saveGame("save.dat");
 
     // Очистка шрифтов
     if (fontBaseTitle) glDeleteLists(fontBaseTitle, 256);

@@ -85,15 +85,7 @@ void mouse_button_callback(GLFWwindow* w, int button, int action, int mods) {
                     currentLevel = 0;       // песочница
                 }
 
-                loadLevel(currentLevel);
-
-                // Сброс счетчика, таймера и жизней
-                carsPassedCount = 0;
-                gameTimer = 0.0f;
-                lives = 3;
-                isPauseMode = 1;
-                isEndgame = 0;
-
+                startLevel(currentLevel);
                 currentState = STATE_SIMULATION;
                 return;
             }
@@ -106,12 +98,7 @@ void mouse_button_callback(GLFWwindow* w, int button, int action, int mods) {
                     mouseY > endgameButtons[i].y && mouseY < endgameButtons[i].y + endgameButtons[i].height) {
                     if (i == 0) {
                         // Restart
-                        carsPassedCount = 0;
-                        gameTimer = 0.0f;
-                        lives = 3;
-                        isPauseMode = 1;
-                        isEndgame = 0;
-                        clearAllVehicles();
+                        startLevel(currentLevel);
                     }
                     else if (i == 1) {
                         // Menu
@@ -119,6 +106,7 @@ void mouse_button_callback(GLFWwindow* w, int button, int action, int mods) {
                     }
                 }
             }
+            return;
         }
         if (action == GLFW_PRESS) {
             int gridX = mouseX / 40;
@@ -143,12 +131,12 @@ void mouse_button_callback(GLFWwindow* w, int button, int action, int mods) {
                         if (tile == TILE_TRAFFIC_LIGHT_GREEN) {
                             gameMap[gridY][gridX] = TILE_TRAFFIC_LIGHT_YELLOW;
                             yellowToGreen[gridY][gridX] = false;
-                            trafficLightTimer[gridY][gridX] = (float)glfwGetTime();
+                            trafficLightTimer[gridY][gridX] = YELLOW_DURATION;
                         }
                         else if (tile == TILE_TRAFFIC_LIGHT_RED) {
                             gameMap[gridY][gridX] = TILE_TRAFFIC_LIGHT_YELLOW;
                             yellowToGreen[gridY][gridX] = true;
-                            trafficLightTimer[gridY][gridX] = (float)glfwGetTime();
+                            trafficLightTimer[gridY][gridX] = YELLOW_DURATION;
                         }
                     }
                 }
@@ -161,7 +149,7 @@ void key_callback(GLFWwindow* w, int key, int scancode, int action, int mods) {
     if (action != GLFW_PRESS) return;
 
     if (key == GLFW_KEY_ESCAPE) {
-        if (currentState == STATE_SIMULATION) {
+        if (currentState == STATE_SIMULATION && !isEndgame) {
             saveGame("save.dat");
         }
         currentState = STATE_MENU;

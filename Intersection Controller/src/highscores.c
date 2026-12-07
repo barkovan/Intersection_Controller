@@ -11,6 +11,7 @@ void addHighScore(int level, float time) {
     int idx = level - 1;
 
     ScoreNode* newNode = (ScoreNode*)malloc(sizeof(ScoreNode));
+    if (!newNode) return;
     newNode->time.timeSeconds = time;
     newNode->next = NULL;
 
