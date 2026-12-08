@@ -25,7 +25,26 @@ void loadLevel(int levelId) {
     }
 
     // генерация уровней
-    if (levelId == 1) { // easy
+    if (levelId == 0) { // песочница
+        const int entryRow = 4; // Первые четыре строки оставляем под HUD
+        gameMap[entryRow][0] = TILE_SPAWN;
+        for (int x = 1; x < MAP_WIDTH - 1; x++) {
+            gameMap[entryRow][x] = TILE_ROAD_RIGHT;
+        }
+        gameMap[entryRow][MAP_WIDTH - 1] = TILE_ROAD_DOWN;
+
+        bool down = true;
+        for (int x = MAP_WIDTH - 1; x >= 0; x--) {
+            for (int y = entryRow + 1; y < MAP_HEIGHT; y++) {
+                gameMap[y][x] = down ? TILE_ROAD_DOWN : TILE_ROAD_UP;
+            }
+            // На конце полосы стрелка ведёт в соседнюю колонку, а при x == 0 — за карту.
+            int turnRow = down ? MAP_HEIGHT - 1 : entryRow + 1;
+            gameMap[turnRow][x] = TILE_ROAD_LEFT;
+            down = !down;
+        }
+    }
+    else if (levelId == 1) { // easy
 
         // Горизонтальная главная дорога (2 полосы: направо и налево)
         for (int x = 0; x < MAP_WIDTH; x++) {

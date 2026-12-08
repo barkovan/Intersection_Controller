@@ -143,7 +143,7 @@ extern float trafficLightTimer[MAP_HEIGHT][MAP_WIDTH];
 extern bool  yellowToGreen[MAP_HEIGHT][MAP_WIDTH];
 
 // Физика автомобилей
-#define VEHICLE_MAX_SPEED       120.0f
+#define VEHICLE_MAX_SPEED       300.0f
 #define VEHICLE_ACCELERATION    200.0f
 #define VEHICLE_DECELERATION    300.0f
 

@@ -73,7 +73,30 @@ bool isDirectionSafe(int gx, int gy, int dx, int dy) {
     return false;
 }
 
-void updateVehicles(float dt) {
+typedef struct {
+    float x, y;
+    float halfWidth, halfHeight;
+} CarHitbox;
+
+static CarHitbox getCarHitbox(const Vehicle* v) {
+    // Границы кузова на текстурах 256x512, отрисованных на квадрате 55x55.
+    bool secondCar = carTexCount > 1 && v->texID == carTextures[1];
+    float halfLength = (secondCar ? 451.0f : 454.0f) * 55.0f / (2 * 512);
+    float halfBreadth = (secondCar ? 99.0f : 112.0f) * 55.0f / (2 * 256);
+    float forwardOffset = (secondCar ? 0.5f : 1.0f) * 55.0f / 512;
+    float sideOffset = secondCar ? 5.5f * 55.0f / 256 : 0.0f;
+    int dx = v->dirX, dy = v->dirY;
+    if (dx == 0 && dy == 0) dx = 1; // Начальная ориентация в drawVehicle
+
+    return (CarHitbox){
+        v->x + dx * forwardOffset + dy * sideOffset,
+        v->y + dy * forwardOffset - dx * sideOffset,
+        dx ? halfLength : halfBreadth,
+        dx ? halfBreadth : halfLength
+    };
+}
+
+static void moveVehicles(float dt) {
     float carLength = 55.0f;
     float halfCarLength = carLength / 2;
 
@@ -181,41 +204,6 @@ void updateVehicles(float dt) {
             continue;
         }
 
-        // Аварии
-        Vehicle* crashOther = vehicleList;
-        int crashed = 0;
-        while (crashOther != NULL) {
-            if (v == crashOther) { crashOther = crashOther->next; continue; }
-
-            float dx = crashOther->x - v->x;
-            float dy = crashOther->y - v->y;
-            float centerDist = sqrtf(dx * dx + dy * dy);
-
-            if (centerDist < carLength * 0.70f) {
-                // сохраняем следующий за crashOther, чтобы не потерять nextVehicle
-                if (!v->isExploding) {
-                    // Активируем взрыв для обеих машин
-                    v->isExploding = true;
-                    v->explosionTimer = 1.0f; // 1 секунда до исчезновения
-                    v->speed = 0.0f;          // Останавливаем на месте
-
-                    crashOther->isExploding = true;
-                    crashOther->explosionTimer = 1.0f;
-                    crashOther->speed = 0.0f;
-
-                    if (currentLevel != 0) lives--; // Отнимаем жизнь
-                }
-
-                crashed = 1;
-                break;
-            }
-            crashOther = crashOther->next;
-        }
-        if (crashed) {
-            v = nextVehicle;
-            continue;
-        }
-
         // Повороты и центрирование
         int tile = gameMap[gy][gx];
         float centerX = (float)gx * 40.0f + 20.0f;
@@ -231,6 +219,8 @@ void updateVehicles(float dt) {
         else if (v->dirY < 0 && prevY >= centerY && v->y <= centerY) crossedCenter = 1;
 
         if (crossedCenter) {
+            // Остаток шага после центра проходим уже по новой полосе.
+            float remaining = (v->x - centerX) * v->dirX + (v->y - centerY) * v->dirY;
             v->x = centerX; v->y = centerY;
             if (tile == TILE_ROAD_RIGHT) { v->dirX = 1; v->dirY = 0; }
             else if (tile == TILE_ROAD_LEFT) { v->dirX = -1; v->dirY = 0; }
@@ -285,10 +275,39 @@ void updateVehicles(float dt) {
                     v->dirY = (int)newDirY;
                 }
             }
-            v->x += v->dirX * 0.1f; v->y += v->dirY * 0.1f;
+            v->x += v->dirX * remaining;
+            v->y += v->dirY * remaining;
         }
 
         v = nextVehicle; // Переходим к следующей машине в списке
+    }
+}
+
+static void checkVehicleCollisions(void) {
+    for (Vehicle* v = vehicleList; v; v = v->next) {
+        CarHitbox body = getCarHitbox(v);
+        for (Vehicle* other = v->next; other; other = other->next) {
+            if (v->isExploding && other->isExploding) continue;
+            CarHitbox otherBody = getCarHitbox(other);
+            if (fabsf(body.x - otherBody.x) >= body.halfWidth + otherBody.halfWidth ||
+                fabsf(body.y - otherBody.y) >= body.halfHeight + otherBody.halfHeight) continue;
+
+            v->isExploding = other->isExploding = true;
+            v->explosionTimer = other->explosionTimer = 1.0f;
+            v->speed = other->speed = 0.0f;
+            if (currentLevel != 0) lives--;
+        }
+    }
+}
+
+void updateVehicles(float dt) {
+    // За шаг машина проходит не больше четверти клетки и не пропускает центр поворота.
+    int steps = (int)ceilf(dt * VEHICLE_MAX_SPEED / (GRID_SIZE * 0.25f));
+    if (steps < 1) steps = 1;
+    float stepTime = dt / steps;
+    for (int i = 0; i < steps && vehicleList; i++) {
+        moveVehicles(stepTime);
+        checkVehicleCollisions();
     }
 }
 
@@ -341,7 +360,7 @@ void spawnLogic(float dt) {
                         }
                         else {
                             // Обычная логика для остальных случаев
-                            spawnTimers[y][x] = (currentLevel == 0) ? 3.0f : (minD + (float)rand() / RAND_MAX * (maxD - minD));
+                            spawnTimers[y][x] = (currentLevel == 0) ? 1.0f : (minD + (float)rand() / RAND_MAX * (maxD - minD));
                             isBonusPending[y][x] = 0;
                         }
                     }
