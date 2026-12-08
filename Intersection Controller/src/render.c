@@ -652,13 +652,23 @@ void render(void) {
             drawButton(&levelButtons[i], i, hovered);
         }
     } else if (currentState == STATE_SIMULATION) {
-        // Карта
+        // Координаты декора в порядке обхода карты
+        MapCell bushes[MAP_WIDTH * MAP_HEIGHT];
+        MapCell housesAndTrees[MAP_WIDTH * MAP_HEIGHT];
+        int bushCount = 0;
+        int houseTreeCount = 0;
+
         for (int y = 0; y < MAP_HEIGHT; y++) {
             for (int x = 0; x < MAP_WIDTH; x++) {
                 int tile = gameMap[y][x];
-                if (tile == TILE_HOUSE || tile == TILE_HOUSE_BROWN  || tile == TILE_HOUSE_BLACK || tile == TILE_HOUSE_BLACK2
-                    || tile == TILE_TREE || tile == TILE_TREE_ORANGE || tile == TILE_TREE_GREEN || tile == TILE_TREE_RED || tile == TILE_TREE_BLACKGREEN
-                    || tile == TILE_BUSH_HOR || tile == TILE_BUSH_VER || tile == TILE_BUSH_VERRIGHT || tile == TILE_BUSH_LEFTUP || tile == TILE_BUSH_RIGHTUP || tile == TILE_BUSH_RIGHTDOWN) {
+
+                // В TileType кусты идут подряд, как и группа домов и деревьев
+                if (tile >= TILE_BUSH_HOR && tile <= TILE_BUSH_RIGHTDOWN) {
+                    bushes[bushCount++] = (MapCell){ x, y };
+                    drawTile(x, y, TILE_GRASS);
+                }
+                else if (tile >= TILE_HOUSE && tile <= TILE_TREE_BLACKGREEN) {
+                    housesAndTrees[houseTreeCount++] = (MapCell){ x, y };
                     drawTile(x, y, TILE_GRASS);
                 }
                 else {
@@ -674,25 +684,16 @@ void render(void) {
             currV = currV->next;
         }
         
-        // кусты
-        for (int y = 0; y < MAP_HEIGHT; y++) {
-            for (int x = 0; x < MAP_WIDTH; x++) {
-                int tile = gameMap[y][x];
-                if (tile == TILE_BUSH_HOR || tile == TILE_BUSH_VER || tile == TILE_BUSH_VERRIGHT || tile == TILE_BUSH_LEFTUP || tile == TILE_BUSH_RIGHTUP || tile == TILE_BUSH_RIGHTDOWN) {
-                    drawTile(x, y, tile);
-                }
-            }
+        // Кусты рисуем поверх машин
+        for (int i = 0; i < bushCount; i++) {
+            MapCell cell = bushes[i];
+            drawTile(cell.x, cell.y, gameMap[cell.y][cell.x]);
         }
 
-        // Тeкстурки
-        for (int y = 0; y < MAP_HEIGHT; y++) {
-            for (int x = 0; x < MAP_WIDTH; x++) {
-                int tile = gameMap[y][x];
-                if (tile == TILE_HOUSE || tile == TILE_HOUSE_BROWN || tile == TILE_HOUSE_BLACK || tile == TILE_HOUSE_BLACK2
-                    || tile == TILE_TREE || tile == TILE_TREE_ORANGE || tile == TILE_TREE_GREEN || tile == TILE_TREE_RED || tile == TILE_TREE_BLACKGREEN) {
-                    drawTile(x, y, tile);
-                }
-            }
+        // Дома и деревья рисуем последними
+        for (int i = 0; i < houseTreeCount; i++) {
+            MapCell cell = housesAndTrees[i];
+            drawTile(cell.x, cell.y, gameMap[cell.y][cell.x]);
         }
 
         // HUD
