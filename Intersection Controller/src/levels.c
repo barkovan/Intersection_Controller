@@ -2,7 +2,46 @@
 #include "../header/vehicle.h"
 #include "../header/common.h"
 
-#include <stdlib.h> 
+#include <stdlib.h>
+#include <stdio.h>
+
+static MapCell spawnCells[MAP_WIDTH * MAP_HEIGHT];
+static MapCell lightCells[MAP_WIDTH * MAP_HEIGHT];
+static int spawnCount;
+static int lightCount;
+
+const MapCell* getSpawnCells(int* count) {
+    *count = spawnCount;
+    return spawnCells;
+}
+
+const MapCell* getLightCells(int* count) {
+    *count = lightCount;
+    return lightCells;
+}
+
+void rebuildMapCellLists(void) {
+    spawnCount = 0;
+    lightCount = 0;
+
+    for (int y = 0; y < MAP_HEIGHT; y++) {
+        for (int x = 0; x < MAP_WIDTH; x++) {
+            int tile = gameMap[y][x];
+
+            if (tile == TILE_SPAWN) {
+                spawnCells[spawnCount++] = (MapCell){ x, y };
+            }
+            else if (tile == TILE_TRAFFIC_LIGHT_GREEN ||
+                tile == TILE_TRAFFIC_LIGHT_YELLOW ||
+                tile == TILE_TRAFFIC_LIGHT_RED) {
+                lightCells[lightCount++] = (MapCell){ x, y };
+            }
+        }
+    }
+
+    // Одна строка после полного пересчёта карты.
+    printf("Map | spawners: %d | lights: %d\n", spawnCount, lightCount);
+}
 
 void loadLevel(int levelId) {
     for (int y = 0; y < MAP_HEIGHT; y++) {
@@ -315,6 +354,8 @@ void loadLevel(int levelId) {
             gameMap[11][x] = TILE_BUSH_HOR;
         }
     }
+
+    rebuildMapCellLists();
 }
 
 void startLevel(int levelId) {

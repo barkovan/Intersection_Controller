@@ -116,11 +116,18 @@ void mouse_button_callback(GLFWwindow* w, int button, int action, int mods) {
                 if (isPauseMode) {
                     if (currentLevel == 0) {
                         // РЕЖИМ РЕДАКТИРОВАНИЯ: Рисуем дороги
+                        int oldTile = gameMap[gridY][gridX];
+
                         if (button == GLFW_MOUSE_BUTTON_LEFT) {
                             gameMap[gridY][gridX] = currentBrush;
                         }
                         else if (button == GLFW_MOUSE_BUTTON_RIGHT) {
                             gameMap[gridY][gridX] = TILE_GRASS;
+                        }
+
+                        // Повторный щелчок той же кистью не требует пересчёта.
+                        if (gameMap[gridY][gridX] != oldTile) {
+                            rebuildMapCellLists();
                         }
                     }
                 }

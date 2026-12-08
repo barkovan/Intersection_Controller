@@ -1,5 +1,6 @@
 #include "../header/common.h"
 #include "../header/vehicle.h"
+#include "../header/levels.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -153,6 +154,9 @@ bool loadGame(const char* filename) {
     memcpy(trafficLightTimer, save.trafficTimer, sizeof(trafficLightTimer));
     memcpy(yellowToGreen, save.yellowToGreenMap, sizeof(yellowToGreen));
     memcpy(spawnTimers, save.spawnTimersMap, sizeof(spawnTimers));
+
+    // Карта из сохранения уже загружена — берём координаты из неё.
+    rebuildMapCellLists();
 
     return true;
 

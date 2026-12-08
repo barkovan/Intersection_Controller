@@ -1,4 +1,5 @@
 #include "../header/vehicle.h"
+#include "../header/levels.h"
 #include <math.h>
 #include <stdlib.h>
 #include <GLFW/glfw3.h>
@@ -325,45 +326,48 @@ bool isSpawnAreaClear(float sx, float sy) {
 
 void spawnLogic(float dt) {
     if (isPauseMode) return;
-    for (int y = 0; y < MAP_HEIGHT; y++) {
-        for (int x = 0; x < MAP_WIDTH; x++) {
-            if (gameMap[y][x] == TILE_SPAWN) {
-                // Уменьшаем таймер
-                spawnTimers[y][x] -= dt;
 
-                // Если время ожидания вышло
-                if (spawnTimers[y][x] <= 0.0f) {
-                    float targetX = (float)x * 40.0f + 20.0f;
-                    float targetY = (float)y * 40.0f + 20.0f;
+    int count;
+    const MapCell* cells = getSpawnCells(&count);
 
-                    if (isSpawnAreaClear(targetX, targetY)) {
-                        GLuint tex = carTextures[rand() % carTexCount];
-                        createVehicle(targetX, targetY, tex);
+    // Обходим только клетки, в которых стоят спавнеры
+    for (int i = 0; i < count; i++) {
+        int x = cells[i].x;
+        int y = cells[i].y;
 
-                        float minD = spawnMinDelay[y][x];
-                        float maxD = spawnMaxDelay[y][x];
+        spawnTimers[y][x] -= dt;
 
-                        // Проверяем уровень и координаты (вертикальная дорога)
-                        if (currentLevel == 1 && y == 17 && x == 16) {
+        // Если время ожидания вышло
+        if (spawnTimers[y][x] <= 0.0f) {
+            float targetX = (float)x * 40.0f + 20.0f;
+            float targetY = (float)y * 40.0f + 20.0f;
 
-                            // Если эта машина не была бонуской, даем шанс на додеп
-                            if (isBonusPending[y][x] == 0 && (rand() % 100) < 50) {
-                                spawnTimers[y][x] = 1.0f;
-                                isBonusPending[y][x] = 1; // Помечаем, что бонус выдан
-                            }
-                            else {
-                                // Если бонус не выпал или это уже был бонус — ставим обычную задержку
-                                spawnTimers[y][x] = minD + (float)rand() / RAND_MAX * (maxD - minD);
-                                isBonusPending[y][x] = 0; // Сбрасываем флаг
-                            }
+            if (isSpawnAreaClear(targetX, targetY)) {
+                GLuint tex = carTextures[rand() % carTexCount];
+                createVehicle(targetX, targetY, tex);
 
-                        }
-                        else {
-                            // Обычная логика для остальных случаев
-                            spawnTimers[y][x] = (currentLevel == 0) ? 1.0f : (minD + (float)rand() / RAND_MAX * (maxD - minD));
-                            isBonusPending[y][x] = 0;
-                        }
+                float minD = spawnMinDelay[y][x];
+                float maxD = spawnMaxDelay[y][x];
+
+                // Проверяем уровень и координаты (вертикальная дорога)
+                if (currentLevel == 1 && y == 17 && x == 16) {
+
+                    // Если эта машина не была бонуской, даем шанс на додеп
+                    if (isBonusPending[y][x] == 0 && (rand() % 100) < 50) {
+                        spawnTimers[y][x] = 1.0f;
+                        isBonusPending[y][x] = 1; // Помечаем, что бонус выдан
                     }
+                    else {
+                        // Если бонус не выпал или это уже был бонус — ставим обычную задержку
+                        spawnTimers[y][x] = minD + (float)rand() / RAND_MAX * (maxD - minD);
+                        isBonusPending[y][x] = 0; // Сбрасываем флаг
+                    }
+
+                }
+                else {
+                    // Обычная логика для остальных случаев
+                    spawnTimers[y][x] = (currentLevel == 0) ? 1.0f : (minD + (float)rand() / RAND_MAX * (maxD - minD));
+                    isBonusPending[y][x] = 0;
                 }
             }
         }

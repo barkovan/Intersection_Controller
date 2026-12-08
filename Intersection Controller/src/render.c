@@ -4,6 +4,7 @@
 
 #include "../header/render.h"
 #include "../header/common.h"
+#include "../header/levels.h"
 
 #include <windows.h>
 #include <stdio.h> 
@@ -478,19 +479,27 @@ void drawVehicle(Vehicle* v) {
 
 // Переключает жёлтый сигнал в зелёный или красный по истечении YELLOW_DURATION
 void updateTrafficLights(float dt) {
-    for (int y = 0; y < MAP_HEIGHT; y++) {
-        for (int x = 0; x < MAP_WIDTH; x++) {
-            if (gameMap[y][x] == TILE_TRAFFIC_LIGHT_YELLOW) {
-                trafficLightTimer[y][x] -= dt;
-                if (trafficLightTimer[y][x] <= 0.0f) {
-                    if (yellowToGreen[y][x]) {
-                        gameMap[y][x] = TILE_TRAFFIC_LIGHT_GREEN;
-                    } else {
-                        gameMap[y][x] = TILE_TRAFFIC_LIGHT_RED;
-                    }
-                    trafficLightTimer[y][x] = 0.0;
-                    yellowToGreen[y][x] = false;
+    int count;
+    const MapCell* cells = getLightCells(&count);
+
+    for (int i = 0; i < count; i++) {
+        int x = cells[i].x;
+        int y = cells[i].y;
+
+        // Список хранит координаты. Текущий цвет смотрим на карте.
+        if (gameMap[y][x] == TILE_TRAFFIC_LIGHT_YELLOW) {
+            trafficLightTimer[y][x] -= dt;
+
+            if (trafficLightTimer[y][x] <= 0.0f) {
+                if (yellowToGreen[y][x]) {
+                    gameMap[y][x] = TILE_TRAFFIC_LIGHT_GREEN;
                 }
+                else {
+                    gameMap[y][x] = TILE_TRAFFIC_LIGHT_RED;
+                }
+
+                trafficLightTimer[y][x] = 0.0f;
+                yellowToGreen[y][x] = false;
             }
         }
     }
