@@ -189,12 +189,28 @@ static void drawDebugGrid(void) {
 // ========== ОТРИСОВКА КАРТЫ ==========
 
 // Рисует закрашенный круг (для светофоров)
-void drawFilledCircle(float cx, float cy, float radius, int segments) {
+static void drawFilledCircle(float cx, float cy, float radius) {
+    enum { SEGMENTS = 30 };
+    static float unitX[SEGMENTS + 1];
+    static float unitY[SEGMENTS + 1];
+    static bool pointsReady = false;
+
+    // Один раз рассчитываем вершины окружности радиусом 1.
+    if (!pointsReady) {
+        for (int i = 0; i <= SEGMENTS; i++) {
+            float angle = 2.0f * 3.1415926f * (float)i / (float)SEGMENTS;
+            unitX[i] = cosf(angle);
+            unitY[i] = sinf(angle);
+        }
+        pointsReady = true;
+    }
+
     glBegin(GL_TRIANGLE_FAN);
     glVertex2f(cx, cy);
-    for (int i = 0; i <= segments; i++) {
-        float angle = 2.0f * 3.1415926f * (float)i / (float)segments;
-        glVertex2f(cx + radius * cosf(angle), cy + radius * sinf(angle));
+
+    // Масштабируем готовые координаты и сдвигаем круг в центр светофора.
+    for (int i = 0; i <= SEGMENTS; i++) {
+        glVertex2f(cx + radius * unitX[i], cy + radius * unitY[i]);
     }
     glEnd();
 }
@@ -423,13 +439,13 @@ static void drawTile(int x, int y, int type) {
         float rimRadius = lightRadius + 1.5f;
 
         glColor3f(0.0f, 0.0f, 0.0f);
-        drawFilledCircle(centerX, centerY, rimRadius, 30);
+        drawFilledCircle(centerX, centerY, rimRadius);
 
         if (type == TILE_TRAFFIC_LIGHT_GREEN)       glColor3f(0.0f, 1.0f, 0.0f);
         else if (type == TILE_TRAFFIC_LIGHT_YELLOW) glColor3f(1.0f, 1.0f, 0.0f);
         else     glColor3f(1.0f, 0.0f, 0.0f);
 
-            drawFilledCircle(centerX, centerY, lightRadius, 30);
+        drawFilledCircle(centerX, centerY, lightRadius);
     }
 }
 
