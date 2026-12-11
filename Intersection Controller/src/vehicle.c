@@ -60,24 +60,37 @@ bool isDirectionSafe(int gx, int gy, int dx, int dy) {
 
     while (cx >= 0 && cx < MAP_WIDTH && cy >= 0 && cy < MAP_HEIGHT) {
         int tile = gameMap[cy][cx];
+
         if (tile == TILE_INTERSECT || tile == TILE_TRAFFIC_LIGHT_GREEN) {
             cx += dx; cy += dy; continue;
         }
+
         if (dx == 1 && tile == TILE_ROAD_RIGHT) return true;
-        if (dx == -1 && tile == TILE_ROAD_LEFT)  return true;
-        if (dy == -1 && tile == TILE_ROAD_UP)    return true;
-        if (dy == 1 && tile == TILE_ROAD_DOWN)  return true;
-        if (tile == TILE_SPAWN)                  return true;
-        if (tile == TILE_TRAFFIC_LIGHT_GREEN)    return true;
+        if (dx == -1 && tile == TILE_ROAD_LEFT) return true;
+        if (dy == -1 && tile == TILE_ROAD_UP) return true;
+        if (dy == 1 && tile == TILE_ROAD_DOWN) return true;
+        if (tile == TILE_SPAWN) return true;
+
         return false;
     }
     return false;
 }
 
+// Хитбокс автомобиля
 typedef struct {
     float x, y;
     float halfWidth, halfHeight;
 } CarHitbox;
+
+// Данные автомобиля для проверки столкновений
+typedef struct {
+    Vehicle* vehicle;
+    CarHitbox body;
+} CollisionData;
+
+// Вспомогательный массив для проверки столкновений
+static CollisionData* collisionData = NULL;
+static size_t collisionCapacity = 0;
 
 static CarHitbox getCarHitbox(const Vehicle* v) {
     // Границы кузова на текстурах 256x512, отрисованных на квадрате 55x55.
@@ -97,9 +110,41 @@ static CarHitbox getCarHitbox(const Vehicle* v) {
     };
 }
 
+// Предварительное вычисление хитбоксов автомобилей
+static size_t prepareCollisionData(void) {
+    Vehicle* v = vehicleList;
+    size_t count = 0;
+
+    while (v != NULL) {
+
+        // При необходимости увеличиваем размер массива
+        if (count >= collisionCapacity) {
+            size_t newCapacity = collisionCapacity ?
+                collisionCapacity * 2 : 16;
+
+            CollisionData* temp = (CollisionData*)realloc(
+                collisionData, newCapacity * sizeof(CollisionData));
+
+            if (!temp) exit(EXIT_FAILURE);
+
+            collisionData = temp;
+            collisionCapacity = newCapacity;
+        }
+
+        collisionData[count].vehicle = v;
+        collisionData[count].body = getCarHitbox(v);
+
+        count++;
+        v = v->next;
+    }
+
+    return count;
+}
+
 static void moveVehicles(float dt) {
     float carLength = 55.0f;
     float halfCarLength = carLength / 2;
+    float carLengthSq = carLength * carLength;
 
     Vehicle* v = vehicleList;
     while (v != NULL) {
@@ -147,26 +192,47 @@ static void moveVehicles(float dt) {
 
         // Расстояние до ближайших машин
         float distToCar = 10000.0f;
+        float minDistSq = -1.0f;
         Vehicle* other = vehicleList;
+
         while (other != NULL) {
             if (v == other) { other = other->next; continue; }
 
-            if (v->dirX != other->dirX || v->dirY != other->dirY) { other = other->next; continue; }
+            if (v->dirX != other->dirX || v->dirY != other->dirY) {
+                other = other->next;
+                continue;
+            }
 
             float dx = other->x - v->x;
             float dy = other->y - v->y;
 
-            if ((v->dirX > 0 && dx > 0 && fabsf(dy) <
-
-
-                15.0f) ||
+            if ((v->dirX > 0 && dx > 0 && fabsf(dy) < 15.0f) ||
                 (v->dirX < 0 && dx < 0 && fabsf(dy) < 15.0f) ||
                 (v->dirY > 0 && dy > 0 && fabsf(dx) < 15.0f) ||
                 (v->dirY < 0 && dy < 0 && fabsf(dx) < 15.0f)) {
-                float dist = sqrtf(dx * dx + dy * dy) - carLength;
-                if (dist < distToCar) distToCar = (dist > 0.0f) ? dist : 0.0f;
+
+                // Сравниваем квадраты расстояний
+                float distSq = dx * dx + dy * dy;
+
+                if (distSq <= carLengthSq) {
+                    minDistSq = 0.0f;
+                    break;
+                }
+
+                if (minDistSq < 0.0f || distSq < minDistSq)
+                    minDistSq = distSq;
             }
+
             other = other->next;
+        }
+
+        // Вычисляем расстояние только до ближайшей машины
+        if (minDistSq == 0.0f) {
+            distToCar = 0.0f;
+        }
+        else if (minDistSq > 0.0f) {
+            float dist = sqrtf(minDistSq) - carLength;
+            distToCar = (dist > 0.0f) ? dist : 0.0f;
         }
 
         // Скорость и ускорение
@@ -228,52 +294,45 @@ static void moveVehicles(float dt) {
             else if (tile == TILE_ROAD_UP) { v->dirX = 0; v->dirY = -1; }
             else if (tile == TILE_ROAD_DOWN) { v->dirX = 0; v->dirY = 1; }
             else if ((tile == TILE_INTERSECT || tile == TILE_SPAWN) && v->canTurn) {
+                // Сначала проверяем возможность движения прямо
+                bool canGoStraight = (v->dirX != 0 || v->dirY != 0) &&
+                    isDirectionSafe(gx, gy, v->dirX, v->dirY);
 
-                int possibleDirs[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
-                int validIndices[4];
-                int validCount = 0;
-                int straightIndex = -1;
+                // Если движение прямо невозможно, ищем другой путь
+                if (!canGoStraight) {
 
-                for (int d = 0; d < 4; d++) {
-                    int vx = possibleDirs[d][0];
-                    int vy = possibleDirs[d][1];
+                    static const int possibleDirs[4][2] = {
+                        {1,0}, {-1,0}, {0,1}, {0,-1}
+                    };
 
-                    // Запрещаем разворот назад (нельзя ехать в противоположную сторону)
-                    if (vx == -v->dirX && vy == -v->dirY && (v->dirX != 0 || v->dirY != 0)) continue;
+                    int validIndices[4];
+                    int validCount = 0;
 
-                    // Проверяем, безопасна ли клетка (не встречка ли там)
-                    if (isDirectionSafe(gx, gy, vx, vy)) {
-                        validIndices[validCount] = d;
-                        // Проверяем, является ли это направление движением "прямо"
-                        if (vx == v->dirX && vy == v->dirY) {
-                            straightIndex = validCount;
+                    for (int d = 0; d < 4; d++) {
+                        int vx = possibleDirs[d][0];
+                        int vy = possibleDirs[d][1];
+
+                        // Исключаем движение назад
+                        if (vx == -v->dirX && vy == -v->dirY)
+                            continue;
+
+                        // Прямое направление уже проверено
+                        if (vx == v->dirX && vy == v->dirY)
+                            continue;
+
+                        if (isDirectionSafe(gx, gy, vx, vy)) {
+                            validIndices[validCount] = d;
+                            validCount++;
                         }
-                        validCount++;
-                    }
-                }
-
-                if (validCount > 0) {
-                    int choiceIndex = -1;
-
-                    // Приоритет: если можно ехать прямо, едем прямо (чтобы машины не метались)
-                    if (straightIndex != -1) {
-                        choiceIndex = validIndices[straightIndex];
-                    }
-                    else {
-                        // Если прямо нельзя (тупик или поворот), выбираем рандом из доступных
-                        choiceIndex = validIndices[rand() % validCount];
                     }
 
-                    float newDirX = (float)possibleDirs[choiceIndex][0];
-                    float newDirY = (float)possibleDirs[choiceIndex][1];
+                    if (validCount > 0) {
+                        int choiceIndex = validIndices[rand() % validCount];
 
-                    // Если направление изменилось, запрещаем поворачивать еще раз на этом же тайле
-                    if (newDirX != (float)v->dirX || newDirY != (float)v->dirY) {
+                        v->dirX = possibleDirs[choiceIndex][0];
+                        v->dirY = possibleDirs[choiceIndex][1];
                         v->canTurn = 0;
                     }
-
-                    v->dirX = (int)newDirX;
-                    v->dirY = (int)newDirY;
                 }
             }
             v->x += v->dirX * remaining;
@@ -285,17 +344,30 @@ static void moveVehicles(float dt) {
 }
 
 static void checkVehicleCollisions(void) {
-    for (Vehicle* v = vehicleList; v; v = v->next) {
-        CarHitbox body = getCarHitbox(v);
-        for (Vehicle* other = v->next; other; other = other->next) {
+    if (!vehicleList || !vehicleList->next) return;
+
+    // Вычисляем хитбоксы всех автомобилей
+    size_t count = prepareCollisionData();
+
+    // Проверяем столкновения по готовым данным
+    for (size_t i = 0; i < count; i++) {
+        Vehicle* v = collisionData[i].vehicle;
+        CarHitbox body = collisionData[i].body;
+
+        for (size_t j = i + 1; j < count; j++) {
+            Vehicle* other = collisionData[j].vehicle;
+
             if (v->isExploding && other->isExploding) continue;
-            CarHitbox otherBody = getCarHitbox(other);
+
+            CarHitbox otherBody = collisionData[j].body;
+
             if (fabsf(body.x - otherBody.x) >= body.halfWidth + otherBody.halfWidth ||
                 fabsf(body.y - otherBody.y) >= body.halfHeight + otherBody.halfHeight) continue;
 
             v->isExploding = other->isExploding = true;
             v->explosionTimer = other->explosionTimer = 1.0f;
             v->speed = other->speed = 0.0f;
+
             if (currentLevel != 0) lives--;
         }
     }
@@ -382,4 +454,9 @@ void clearAllVehicles(void) {
         curr = next;
     }
     vehicleList = NULL;
+
+    // Освобождаем массив данных столкновений
+    free(collisionData);
+    collisionData = NULL;
+    collisionCapacity = 0;
 }
