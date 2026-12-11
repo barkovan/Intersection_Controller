@@ -46,35 +46,49 @@ GLuint loadTexture(const char* filename) {
 // Функция создания шрифта
 GLuint buildFont(const char* name, int size, int weight) {
     GLuint base = glGenLists(256);
-    HFONT font = CreateFont(size, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-        ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, TEXT("Arial"));
+    if (!base) return 0;
 
-    if (strcmp(name, "Beat Mark") == 0) {
-        font = CreateFont(size, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-            ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, TEXT("Beat Mark"));
-    }
+    LPCTSTR face = strcmp(name, "Beat Mark") == 0 ? TEXT("Beat Mark") : TEXT("Arial");
+    HFONT font = CreateFont(size, 0, 0, 0, weight, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+        ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
 
     HDC hdc = wglGetCurrentDC();
-    SelectObject(hdc, font);
-    wglUseFontBitmaps(hdc, 0, 256, base);
-    DeleteObject(font);
+    HGDIOBJ oldFont = (font && hdc) ? SelectObject(hdc, font) : NULL;
+    BOOL ready = FALSE;
+    if (oldFont && oldFont != HGDI_ERROR) {
+        ready = wglUseFontBitmaps(hdc, 0, 256, base);
+        SelectObject(hdc, oldFont);
+    }
+
+    if (font) DeleteObject(font);
+    if (!ready) {
+        glDeleteLists(base, 256);
+        return 0;
+    }
     return base;
 }
 
 void update_all_fonts() {
-    // 1. Удаляем старые списки, если они были созданы
+    if (currentFontScale == fontScale && fontBaseTitle && fontBase && fontBaseHov) return;
+
+    GLuint title = buildFont("Beat Mark", (int)(BASE_TITLE_SIZE * fontScale), FW_BOLD);
+    GLuint base = buildFont("Arial", (int)(BASE_TEXT_SIZE * fontScale), FW_BOLD);
+    GLuint hover = buildFont("Arial", (int)(BASE_HOV_TEXT_SIZE * fontScale), FW_BOLD);
+
+    if (!title || !base || !hover) {
+        if (title) glDeleteLists(title, 256);
+        if (base) glDeleteLists(base, 256);
+        if (hover) glDeleteLists(hover, 256);
+        return;
+    }
+
     if (fontBaseTitle) glDeleteLists(fontBaseTitle, 256);
     if (fontBase)      glDeleteLists(fontBase, 256);
     if (fontBaseHov)   glDeleteLists(fontBaseHov, 256);
-
-    // 2. Создаем заново с новым размером
-    fontBaseTitle = buildFont("Beat Mark", (int)(BASE_TITLE_SIZE * fontScale), FW_BOLD);
-    fontBase = buildFont("Arial", (int)(BASE_TEXT_SIZE * fontScale), FW_BOLD);
-    fontBaseHov = buildFont("Arial", (int)(BASE_HOV_TEXT_SIZE * fontScale), FW_BOLD);
-
-    // 3. Запоминаем текущий масштаб
+    fontBaseTitle = title;
+    fontBase = base;
+    fontBaseHov = hover;
     currentFontScale = fontScale;
 }
 
@@ -216,89 +230,41 @@ static void drawFilledCircle(float cx, float cy, float radius) {
 }
 
 // Рисует одну клетку карты (трава, дорога, перекрёсток, светофор, спавнер)
+typedef struct {
+    const GLuint* texture;
+    float offset;
+} DecorData;
+
+#define DECOR_OFFSET(scale) ((GRID_SIZE * (scale) - GRID_SIZE) / 2.0f)
+
+static const DecorData decorData[TILE_SIDEWALK + 1] = {
+    [TILE_HOUSE] = { &houseTex, DECOR_OFFSET(11.8f) },
+    [TILE_HOUSE_BROWN] = { &houseBrownTex, DECOR_OFFSET(10.0f) },
+    [TILE_HOUSE_BLACK] = { &houseBlackTex, DECOR_OFFSET(12.0f) },
+    [TILE_HOUSE_BLACK2] = { &houseBlack2Tex, DECOR_OFFSET(13.0f) },
+    [TILE_TREE] = { &treeTex, DECOR_OFFSET(3.0f) },
+    [TILE_TREE_ORANGE] = { &treeOrangeTex, DECOR_OFFSET(4.5f) },
+    [TILE_TREE_GREEN] = { &treeGreenTex, DECOR_OFFSET(4.5f) },
+    [TILE_TREE_RED] = { &treeRedTex, DECOR_OFFSET(4.0f) },
+    [TILE_TREE_BLACKGREEN] = { &treeBlackgreenTex, DECOR_OFFSET(4.0f) },
+    [TILE_BUSH_HOR] = { &bushHorTex, DECOR_OFFSET(1.05f) },
+    [TILE_BUSH_VER] = { &bushVerTex, DECOR_OFFSET(1.05f) },
+    [TILE_BUSH_VERRIGHT] = { &bushVerrightTex, DECOR_OFFSET(1.05f) },
+    [TILE_BUSH_LEFTUP] = { &bushLeftupTex, DECOR_OFFSET(1.05f) },
+    [TILE_BUSH_RIGHTUP] = { &bushRightupTex, DECOR_OFFSET(1.05f) },
+    [TILE_BUSH_RIGHTDOWN] = { &bushRightdownTex, DECOR_OFFSET(1.05f) },
+};
+
 static void drawTile(int x, int y, int type) {
     float fx = (float)GX(x);
     float fy = (float)GY(y);
 
     int offset = (currentLevel == 0) ? 1 : 0;
 
-    if (type == TILE_HOUSE || type == TILE_HOUSE_BROWN || type == TILE_HOUSE_BLACK || type == TILE_HOUSE_BLACK2
-        || type == TILE_TREE || type == TILE_TREE_ORANGE || type == TILE_TREE_GREEN || type == TILE_TREE_RED || type == TILE_TREE_BLACKGREEN
-        || type == TILE_BUSH_HOR || type == TILE_BUSH_VER || type == TILE_BUSH_VERRIGHT || type == TILE_BUSH_LEFTUP || type == TILE_BUSH_RIGHTUP || type == TILE_BUSH_RIGHTDOWN) {
-        
-        GLuint currentTex;
-        float multiplier;
-
-        switch (type) {
-        case TILE_HOUSE:
-            currentTex = houseTex;
-            multiplier = 11.8f;
-            break;
-        case TILE_HOUSE_BROWN:
-            multiplier = 10.0f;
-            currentTex = houseBrownTex;
-            break;
-        case TILE_HOUSE_BLACK:
-            currentTex = houseBlackTex;
-            multiplier = 12.0f;
-            break;
-        case TILE_HOUSE_BLACK2:
-            currentTex = houseBlack2Tex;
-            multiplier = 13.0f;
-            break;
-        case TILE_TREE:
-            currentTex = treeTex;
-            multiplier = 3.0f;
-            break;
-        case TILE_TREE_ORANGE:
-            currentTex = treeOrangeTex;
-            multiplier = 4.5f;
-            break;
-        case TILE_TREE_GREEN:
-            currentTex = treeGreenTex;
-            multiplier = 4.5f;
-            break;
-        case TILE_TREE_RED:
-            currentTex = treeRedTex;
-            multiplier = 4.0f;
-            break;
-        case TILE_TREE_BLACKGREEN:
-            currentTex = treeBlackgreenTex;
-            multiplier = 4.0f;
-            break;
-        case TILE_BUSH_HOR:
-            currentTex = bushHorTex;
-            multiplier = 1.05f;
-            break;
-        case TILE_BUSH_VER:
-            currentTex = bushVerTex;
-            multiplier = 1.05f;
-            break;
-        case TILE_BUSH_VERRIGHT:
-            currentTex = bushVerrightTex;
-            multiplier = 1.05f;
-            break;
-        case TILE_BUSH_LEFTUP:
-            currentTex = bushLeftupTex;
-            multiplier = 1.05f;
-            break;
-        case TILE_BUSH_RIGHTUP:
-            currentTex = bushRightupTex;
-            multiplier = 1.05f;
-            break;
-        case TILE_BUSH_RIGHTDOWN:
-            currentTex = bushRightdownTex;
-            multiplier = 1.05f;
-            break;
-        default:
-            currentTex = houseTex;
-            multiplier = 1.0f;
-            break;
-        }
-
-        float drawSize = GRID_SIZE * multiplier;
-        float hOffset = (drawSize - GRID_SIZE) / 2.0f;
-        float vOffset = (drawSize - GRID_SIZE) / 2.0f;
+    if (type >= TILE_HOUSE && type <= TILE_BUSH_RIGHTDOWN) {
+        GLuint currentTex = *decorData[type].texture;
+        float hOffset = decorData[type].offset;
+        float vOffset = hOffset;
 
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, currentTex);
@@ -451,44 +417,46 @@ static void drawTile(int x, int y, int type) {
 
 // ========== ОТРИСОВКА МАШИН ==========
 
-// Рисует машину с текстурой и поворотом в зависимости от направления
-void drawVehicle(Vehicle* v) {
-    if (!v) return;
-
-    // Если машина взрывается, рисуем текстуру взрыва, иначе — обычную текстуру машины
-    if (v->isExploding) {
-        glBindTexture(GL_TEXTURE_2D, boomTex);
-    }
-    else {
-        glBindTexture(GL_TEXTURE_2D, v->texID);
-    }
+static void drawVehicleQuad(Vehicle* v) {
+    const float halfSize = 55.0f / 2.0f;
+    float angle = -90.0f;
+    if (v->dirY == -1) angle = -180.0f;
+    else if (v->dirY == 1) angle = 0.0f;
+    else if (v->dirX == -1) angle = 90.0f;
 
     glPushMatrix();
     glTranslatef(v->x, v->y, 0.0f);
-
-    float angle = 0.0f;
-    if (v->dirX == 1)  angle = 0.0f;
-    if (v->dirX == -1) angle = 180.0f;
-    if (v->dirY == 1)  angle = 90.0f;
-    if (v->dirY == -1) angle = -90.0f;
-
-    glRotatef(angle - 90.0f, 0.0f, 0.0f, 1.0f);
-
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-
-    float length = 55.0f;
-    float width = 55.0f;
+    glRotatef(angle, 0.0f, 0.0f, 1.0f);
 
     glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(-length / 2, -width / 2);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(length / 2, -width / 2);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(length / 2, width / 2);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(-length / 2, width / 2);
+    glTexCoord2f(0.0f, 1.0f); glVertex2f(-halfSize, -halfSize);
+    glTexCoord2f(1.0f, 1.0f); glVertex2f(halfSize, -halfSize);
+    glTexCoord2f(1.0f, 0.0f); glVertex2f(halfSize, halfSize);
+    glTexCoord2f(0.0f, 0.0f); glVertex2f(-halfSize, halfSize);
     glEnd();
-
-    glDisable(GL_TEXTURE_2D);
     glPopMatrix();
+}
+
+// Одиночная машина и все машины используют одинаковый порядок отрисовки.
+static void drawVehicleRange(Vehicle* first, Vehicle* end) {
+    if (first == end) return;
+
+    GLuint lastTexture = 0;
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    for (Vehicle* v = first; v != end; v = v->next) {
+        GLuint texture = v->isExploding ? boomTex : v->texID;
+        if (v == first || texture != lastTexture) {
+            glBindTexture(GL_TEXTURE_2D, texture);
+            lastTexture = texture;
+        }
+        drawVehicleQuad(v);
+    }
+    glDisable(GL_TEXTURE_2D);
+}
+
+void drawVehicle(Vehicle* v) {
+    if (v) drawVehicleRange(v, v->next);
 }
 
 // ========== СВЕТОФОРЫ ==========
@@ -594,9 +562,74 @@ void setup_projection() {
     glMatrixMode(GL_MODELVIEW);
 }
 
+// Два соседних списка: фон карты и декор поверх автомобилей.
+static GLuint mapLists = 0;
+static int cachedMap[MAP_HEIGHT][MAP_WIDTH];
+static int cachedLevel = -1;
+static int cachedPauseMode = -1;
+
+static void drawMapLayer(void) {
+    for (int y = 0; y < MAP_HEIGHT; y++) {
+        for (int x = 0; x < MAP_WIDTH; x++) {
+            int tile = gameMap[y][x];
+            if (tile >= TILE_HOUSE && tile <= TILE_BUSH_RIGHTDOWN) tile = TILE_GRASS;
+            drawTile(x, y, tile);
+        }
+    }
+}
+
+static void drawDecorLayer(int first, int last) {
+    for (int y = 0; y < MAP_HEIGHT; y++) {
+        for (int x = 0; x < MAP_WIDTH; x++) {
+            int tile = gameMap[y][x];
+            if (tile >= first && tile <= last) drawTile(x, y, tile);
+        }
+    }
+}
+
+static void drawDecor(void) {
+    drawDecorLayer(TILE_BUSH_HOR, TILE_BUSH_RIGHTDOWN);
+    drawDecorLayer(TILE_HOUSE, TILE_TREE_BLACKGREEN);
+}
+
+static void drawSimulationMap(void) {
+    bool firstBuild = mapLists == 0;
+    if (firstBuild) mapLists = glGenLists(2);
+    if (!mapLists) {
+        drawMapLayer();
+        drawVehicleRange(vehicleList, NULL);
+        drawDecor();
+        return;
+    }
+
+    bool mapChanged = firstBuild || memcmp(cachedMap, gameMap, sizeof(gameMap)) != 0;
+    if (mapChanged || cachedPauseMode != isPauseMode || cachedLevel != currentLevel) {
+        glNewList(mapLists, GL_COMPILE);
+        drawMapLayer();
+        glEndList();
+        cachedPauseMode = isPauseMode;
+        cachedLevel = currentLevel;
+    }
+    if (mapChanged) {
+        glNewList(mapLists + 1, GL_COMPILE);
+        drawDecor();
+        glEndList();
+        memcpy(cachedMap, gameMap, sizeof(gameMap));
+    }
+
+    glCallList(mapLists);
+    drawVehicleRange(vehicleList, NULL);
+    glCallList(mapLists + 1);
+}
+
 // ========== ГЛАВНЫЙ РЕНДЕР ==========
 
 void render(void) {
+    if (currentState != STATE_SIMULATION && mapLists) {
+        glDeleteLists(mapLists, 2);
+        mapLists = 0;
+    }
+
     setup_projection();
 
     glClearColor(0.08f, 0.15f, 0.10f, 1.0f);
@@ -652,49 +685,7 @@ void render(void) {
             drawButton(&levelButtons[i], i, hovered);
         }
     } else if (currentState == STATE_SIMULATION) {
-        // Координаты декора в порядке обхода карты
-        MapCell bushes[MAP_WIDTH * MAP_HEIGHT];
-        MapCell housesAndTrees[MAP_WIDTH * MAP_HEIGHT];
-        int bushCount = 0;
-        int houseTreeCount = 0;
-
-        for (int y = 0; y < MAP_HEIGHT; y++) {
-            for (int x = 0; x < MAP_WIDTH; x++) {
-                int tile = gameMap[y][x];
-
-                // В TileType кусты идут подряд, как и группа домов и деревьев
-                if (tile >= TILE_BUSH_HOR && tile <= TILE_BUSH_RIGHTDOWN) {
-                    bushes[bushCount++] = (MapCell){ x, y };
-                    drawTile(x, y, TILE_GRASS);
-                }
-                else if (tile >= TILE_HOUSE && tile <= TILE_TREE_BLACKGREEN) {
-                    housesAndTrees[houseTreeCount++] = (MapCell){ x, y };
-                    drawTile(x, y, TILE_GRASS);
-                }
-                else {
-                    drawTile(x, y, tile);
-                }
-            }
-        }
-
-        // Машины
-        Vehicle* currV = vehicleList;
-        while (currV != NULL) {
-            drawVehicle(currV);
-            currV = currV->next;
-        }
-        
-        // Кусты рисуем поверх машин
-        for (int i = 0; i < bushCount; i++) {
-            MapCell cell = bushes[i];
-            drawTile(cell.x, cell.y, gameMap[cell.y][cell.x]);
-        }
-
-        // Дома и деревья рисуем последними
-        for (int i = 0; i < houseTreeCount; i++) {
-            MapCell cell = housesAndTrees[i];
-            drawTile(cell.x, cell.y, gameMap[cell.y][cell.x]);
-        }
+        drawSimulationMap();
 
         // HUD
         if (isPauseMode) {
@@ -714,51 +705,56 @@ void render(void) {
             drawText(fontBase, 30, 70, "CLICK TRAFFIC LIGHTS TO TOGGLE");
         }
 
-        char levelText[50];
-        sprintf(levelText, "CURRENT LEVEL: %d", currentLevel);
+        static char levelText[50];
+        static int lastLevel = -1;
+        if (lastLevel != currentLevel) {
+            sprintf(levelText, "CURRENT LEVEL: %d", currentLevel);
+            lastLevel = currentLevel;
+        }
         drawText(fontBase, 30, 110, levelText);
 
         if (currentLevel == 0) {
             // Текущая кисть редактора
-            char brushText[30];
-            const char* typeName = "Unknown";
-
-            switch (currentBrush) {
-            case TILE_ROAD_RIGHT: typeName = "Road Right >"; break;
-            case TILE_ROAD_LEFT:  typeName = "Road Left <"; break;
-            case TILE_ROAD_UP:    typeName = "Road Up /\\"; break;
-            case TILE_ROAD_DOWN:  typeName = "Road Down \\/"; break;
-            case TILE_TRAFFIC_LIGHT_GREEN: typeName = "Traffic Light"; break;
-            case TILE_INTERSECT:  typeName = "Intersection"; break;
-            case TILE_SPAWN:      typeName = "Spawner"; break;
-            }
-            sprintf(brushText, "BRUSH: %s", typeName);
+            static const char* const brushes[TILE_SPAWN + 1] = {
+                [TILE_ROAD_RIGHT] = "BRUSH: Road Right >",
+                [TILE_ROAD_LEFT] = "BRUSH: Road Left <",
+                [TILE_ROAD_UP] = "BRUSH: Road Up /\\",
+                [TILE_ROAD_DOWN] = "BRUSH: Road Down \\/",
+                [TILE_TRAFFIC_LIGHT_GREEN] = "BRUSH: Traffic Light",
+                [TILE_INTERSECT] = "BRUSH: Intersection",
+                [TILE_SPAWN] = "BRUSH: Spawner",
+            };
+            const char* brushText = "BRUSH: Unknown";
+            if (currentBrush >= 0 && currentBrush <= TILE_SPAWN && brushes[currentBrush])
+                brushText = brushes[currentBrush];
             glColor3f(1.0f, 1.0f, 1.0f);
             drawText(fontBase, 30, 150, brushText);
         }
         else {
             glColor3f(1.0f, 1.0f, 1.0f);
             // Таймер
-            char timerText[32];
-            int minutes = (int)gameTimer / 60;
-            int seconds = (int)gameTimer % 60;
-
-            sprintf(timerText, "TIME: %02d:%02d", minutes, seconds);
+            static char timerText[32], carsText[32], livesText[32];
+            static int lastSecond = -1, lastCount = -1, lastStatsLevel = -1, lastLives;
+            int seconds = (int)gameTimer;
+            if (seconds != lastSecond) {
+                sprintf(timerText, "TIME: %02d:%02d", seconds / 60, seconds % 60);
+                lastSecond = seconds;
+            }
             drawText(fontBase, 1015, 30, timerText);
 
-            // Счетчик проехавших машин
-            char statsText[32];
-            int targetCars;
-            if (currentLevel == 1) targetCars = 20;
-            else if (currentLevel == 2) targetCars = 30;
-            else if (currentLevel == 3) targetCars = 40;
+            if (carsPassedCount != lastCount || currentLevel != lastStatsLevel) {
+                static const int targets[] = { 0, 20, 30, 40 };
+                sprintf(carsText, "CARS PASSED: %d/%d", carsPassedCount, targets[currentLevel]);
+                lastCount = carsPassedCount;
+                lastStatsLevel = currentLevel;
+            }
+            drawText(fontBase, 1015, 60, carsText);
 
-            sprintf(statsText, "CARS PASSED: %d/%d", carsPassedCount, targetCars);
-            drawText(fontBase, 1015, 60, statsText);
-
-            // Счетчик жизней
-            sprintf(statsText, "LIVES: %d", lives);
-            drawText(fontBase, 1015, 90, statsText);
+            if (!livesText[0] || lives != lastLives) {
+                sprintf(livesText, "LIVES: %d", lives);
+                lastLives = lives;
+            }
+            drawText(fontBase, 1015, 90, livesText);
         }
 
         // Конец игры
