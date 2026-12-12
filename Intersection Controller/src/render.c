@@ -418,23 +418,30 @@ static void drawTile(int x, int y, int type) {
 // ========== ОТРИСОВКА МАШИН ==========
 
 static void drawVehicleQuad(Vehicle* v) {
-    const float halfSize = 55.0f / 2.0f;
-    float angle = -90.0f;
-    if (v->dirY == -1) angle = -180.0f;
-    else if (v->dirY == 1) angle = 0.0f;
-    else if (v->dirX == -1) angle = 90.0f;
+    const float h = 55.0f / 2.0f;
 
-    glPushMatrix();
-    glTranslatef(v->x, v->y, 0.0f);
-    glRotatef(angle, 0.0f, 0.0f, 1.0f);
+    // Координаты углов автомобиля по часовой стрелке
+    const float x[4] = { v->x - h, v->x + h, v->x + h, v->x - h };
+    const float y[4] = { v->y - h, v->y - h, v->y + h, v->y + h };
+
+    // Выбираем начальный угол в зависимости от направления
+    int first = 3;  // Вправо
+    if (v->dirY == -1) first = 2;      // Вверх
+    else if (v->dirY == 1) first = 0;  // Вниз
+    else if (v->dirX == -1) first = 1; // Влево
+
+    // Координаты текстуры
+    static const float uv[4][2] = {
+        { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 }
+    };
 
     glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(-halfSize, -halfSize);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(halfSize, -halfSize);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(halfSize, halfSize);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(-halfSize, halfSize);
+    for (int i = 0; i < 4; i++) {
+        int corner = (first + i) % 4;
+        glTexCoord2f(uv[i][0], uv[i][1]);
+        glVertex2f(x[corner], y[corner]);
+    }
     glEnd();
-    glPopMatrix();
 }
 
 // Одиночная машина и все машины используют одинаковый порядок отрисовки.
