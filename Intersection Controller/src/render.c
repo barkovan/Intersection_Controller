@@ -10,6 +10,7 @@
 #include <stdio.h> 
 #include <string.h>
 #include <math.h>
+#include <xmmintrin.h>  // Инструкции SSE
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "../header/stb_image.h"
@@ -420,9 +421,19 @@ static void drawTile(int x, int y, int type) {
 static void drawVehicleQuad(Vehicle* v) {
     const float h = 55.0f / 2.0f;
 
-    // Координаты углов автомобиля по часовой стрелке
-    const float x[4] = { v->x - h, v->x + h, v->x + h, v->x - h };
-    const float y[4] = { v->y - h, v->y - h, v->y + h, v->y + h };
+    float x[4], y[4];
+
+    // Смещения четырёх вершин относительно центра машины
+    const __m128 offsetX = _mm_setr_ps(-h, h, h, -h);
+    const __m128 offsetY = _mm_setr_ps(-h, -h, h, h);
+
+    // Заполняем регистры координатами центра машины
+    const __m128 centerX = _mm_set1_ps(v->x);
+    const __m128 centerY = _mm_set1_ps(v->y);
+
+    // Одновременно вычисляем четыре координаты по каждой оси
+    _mm_storeu_ps(x, _mm_add_ps(centerX, offsetX));
+    _mm_storeu_ps(y, _mm_add_ps(centerY, offsetY));
 
     // Выбираем начальный угол в зависимости от направления
     int first = 3;  // Вправо
