@@ -163,6 +163,7 @@ typedef struct Vehicle {
 
     struct Vehicle* next;
     struct Vehicle* prev;
+    struct Vehicle* nextInCell;
 } Vehicle;
 
 extern Vehicle* vehicleList;

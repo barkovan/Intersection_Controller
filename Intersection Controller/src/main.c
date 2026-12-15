@@ -275,6 +275,9 @@ int main(int argc, char** argv) {
                 double lightUs = totalLightTime * 1000000.0 / measuredFrames;
 
                 printf("updateVehicles      | %d frames | %.3f us/frame\n", measuredFrames, vehicleUs);
+#if DETAILED_PROFILING
+                printAndResetVehicleProfile(measuredFrames);
+#endif
                 printf("spawnLogic          | %d frames | %.3f us/frame\n", measuredFrames, spawnUs);
                 printf("updateTrafficLights | %d frames | %.3f us/frame\n\n", measuredFrames, lightUs);
 

@@ -1,11 +1,52 @@
 #include "../header/vehicle.h"
 #include "../header/levels.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <GLFW/glfw3.h>
 
 // Глобальный указатель на голову списка
 Vehicle* vehicleList = NULL;
+
+#if DETAILED_PROFILING
+#define PROFILE_START(start) double start = glfwGetTime()
+#define PROFILE_END(total, start) ((total) += glfwGetTime() - (start))
+
+// Суммарное время всех машин и подшагов за блок кадров из main.c.
+static double totalLightSearchTime = 0.0;
+static double totalGridBuildTime = 0.0;
+static double totalNearestCarTime = 0.0;
+static double totalMovementTime = 0.0;
+static double totalTurnTime = 0.0;
+static double totalExplosionTime = 0.0;
+static double totalHitboxTime = 0.0;
+static double totalCollisionTime = 0.0;
+
+void printAndResetVehicleProfile(int measuredFrames) {
+    double scale = 1000000.0 / measuredFrames;
+    printf("  build car grid    | %d frames | %.3f us/frame\n", measuredFrames, totalGridBuildTime * scale);
+    printf("  light search      | %d frames | %.3f us/frame\n", measuredFrames, totalLightSearchTime * scale);
+    printf("  nearest car       | %d frames | %.3f us/frame\n", measuredFrames, totalNearestCarTime * scale);
+    printf("  speed & movement  | %d frames | %.3f us/frame\n", measuredFrames, totalMovementTime * scale);
+    printf("  turns & routing   | %d frames | %.3f us/frame\n", measuredFrames, totalTurnTime * scale);
+    printf("  explosions        | %d frames | %.3f us/frame\n", measuredFrames, totalExplosionTime * scale);
+    printf("  prepare hitboxes  | %d frames | %.3f us/frame\n", measuredFrames, totalHitboxTime * scale);
+    printf("  collision pairs   | %d frames | %.3f us/frame\n", measuredFrames, totalCollisionTime * scale);
+
+    totalLightSearchTime = 0.0;
+    totalGridBuildTime = 0.0;
+    totalNearestCarTime = 0.0;
+    totalMovementTime = 0.0;
+    totalTurnTime = 0.0;
+    totalExplosionTime = 0.0;
+    totalHitboxTime = 0.0;
+    totalCollisionTime = 0.0;
+}
+#else
+#define PROFILE_START(start) ((void)0)
+#define PROFILE_END(total, start) ((void)0)
+#endif
 
 // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ СПИСКА ---
 
@@ -27,6 +68,7 @@ Vehicle* createVehicle(float x, float y, GLuint texID) {
 
     // Вставка в начало двусвязного списка
     newV->prev = NULL;
+    newV->nextInCell = NULL;
     newV->next = vehicleList;
     if (vehicleList != NULL) {
         vehicleList->prev = newV;
@@ -141,10 +183,82 @@ static size_t prepareCollisionData(void) {
     return count;
 }
 
+#define CELL_SIZE_PX (2 * GRID_SIZE)
+#define GRID_COLS ((MAP_WIDTH + 1) / 2)
+#define GRID_ROWS ((MAP_HEIGHT + 1) / 2)
+#define CAR_LENGTH 55.0f
+#define BRAKING_DISTANCE 200.0f
+#define LANE_TOLERANCE 15.0f
+
+// Сетка актуальна в пределах одного подшага moveVehicles().
+static Vehicle* spatialGrid[GRID_ROWS][GRID_COLS];
+
+static int cellIndex(float position, int count) {
+    if (position <= 0.0f) return 0;
+    if (position >= count * CELL_SIZE_PX) return count - 1;
+    return (int)(position / CELL_SIZE_PX);
+}
+
+static Vehicle** vehicleCell(const Vehicle* v) {
+    int x = cellIndex(v->x, GRID_COLS);
+    int y = cellIndex(v->y, GRID_ROWS);
+    return &spatialGrid[y][x];
+}
+
+static void addToCell(Vehicle** head, Vehicle* v) {
+    v->nextInCell = *head;
+    *head = v;
+}
+
+static void removeFromCell(Vehicle** link, Vehicle* v) {
+    while (*link != v) link = &(*link)->nextInCell;
+    *link = v->nextInCell;
+    v->nextInCell = NULL;
+}
+
+static float nearestCarGap(const Vehicle* v) {
+    if (!v->dirX && !v->dirY) return BRAKING_DISTANCE;
+
+    // Зазор измеряется между кузовами, поиск ведётся по центрам.
+    const float range = BRAKING_DISTANCE + CAR_LENGTH;
+    float sideX = v->dirX ? 0.0f : LANE_TOLERANCE;
+    float sideY = v->dirY ? 0.0f : LANE_TOLERANCE;
+    int minX = cellIndex(v->x - (v->dirX < 0 ? range : sideX), GRID_COLS);
+    int maxX = cellIndex(v->x + (v->dirX > 0 ? range : sideX), GRID_COLS);
+    int minY = cellIndex(v->y - (v->dirY < 0 ? range : sideY), GRID_ROWS);
+    int maxY = cellIndex(v->y + (v->dirY > 0 ? range : sideY), GRID_ROWS);
+
+    float minDistSq = range * range;
+    for (int y = minY; y <= maxY; y++) {
+        for (int x = minX; x <= maxX; x++) {
+            for (Vehicle* other = spatialGrid[y][x]; other; other = other->nextInCell) {
+                if (other->dirX != v->dirX || other->dirY != v->dirY) continue;
+
+                float dx = other->x - v->x;
+                float dy = other->y - v->y;
+                float forward = v->dirX ? dx * v->dirX : dy * v->dirY;
+                float lateral = v->dirX ? dy : dx;
+                if (forward <= 0.0f || fabsf(lateral) >= LANE_TOLERANCE) continue;
+
+                float distSq = dx * dx + dy * dy;
+                if (distSq <= CAR_LENGTH * CAR_LENGTH) return 0.0f;
+                if (distSq < minDistSq) minDistSq = distSq;
+            }
+        }
+    }
+
+    if (minDistSq == range * range) return BRAKING_DISTANCE;
+    return sqrtf(minDistSq) - CAR_LENGTH;
+}
+
 static void moveVehicles(float dt) {
-    float carLength = 55.0f;
-    float halfCarLength = carLength / 2;
-    float carLengthSq = carLength * carLength;
+    const float halfCarLength = CAR_LENGTH / 2;
+    PROFILE_START(gridStart);
+    memset(spatialGrid, 0, sizeof(spatialGrid));
+    for (Vehicle* car = vehicleList; car; car = car->next) {
+        addToCell(vehicleCell(car), car);
+    }
+    PROFILE_END(totalGridBuildTime, gridStart);
 
     Vehicle* v = vehicleList;
     while (v != NULL) {
@@ -152,14 +266,18 @@ static void moveVehicles(float dt) {
         Vehicle* nextVehicle = v->next;
 
         if (v->isExploding) {
+            PROFILE_START(explosionStart);
             v->explosionTimer -= dt;
             if (v->explosionTimer <= 0) {
+                removeFromCell(vehicleCell(v), v);
                 deleteVehicle(v); // Удаляем машину спустя секунду
             }
+            PROFILE_END(totalExplosionTime, explosionStart);
             v = nextVehicle;
             continue; // Пропускаем расчет движения для взрывающейся машины
         }
 
+        PROFILE_START(lightSearchStart);
         int currGx = (int)(v->x / 40.0f);
         int currGy = (int)(v->y / 40.0f);
 
@@ -190,57 +308,20 @@ static void moveVehicles(float dt) {
             }
         }
 
+        PROFILE_END(totalLightSearchTime, lightSearchStart);
+
         // Расстояние до ближайших машин
-        float distToCar = 10000.0f;
-        float minDistSq = -1.0f;
-        Vehicle* other = vehicleList;
-
-        while (other != NULL) {
-            if (v == other) { other = other->next; continue; }
-
-            if (v->dirX != other->dirX || v->dirY != other->dirY) {
-                other = other->next;
-                continue;
-            }
-
-            float dx = other->x - v->x;
-            float dy = other->y - v->y;
-
-            if ((v->dirX > 0 && dx > 0 && fabsf(dy) < 15.0f) ||
-                (v->dirX < 0 && dx < 0 && fabsf(dy) < 15.0f) ||
-                (v->dirY > 0 && dy > 0 && fabsf(dx) < 15.0f) ||
-                (v->dirY < 0 && dy < 0 && fabsf(dx) < 15.0f)) {
-
-                // Сравниваем квадраты расстояний
-                float distSq = dx * dx + dy * dy;
-
-                if (distSq <= carLengthSq) {
-                    minDistSq = 0.0f;
-                    break;
-                }
-
-                if (minDistSq < 0.0f || distSq < minDistSq)
-                    minDistSq = distSq;
-            }
-
-            other = other->next;
-        }
-
-        // Вычисляем расстояние только до ближайшей машины
-        if (minDistSq == 0.0f) {
-            distToCar = 0.0f;
-        }
-        else if (minDistSq > 0.0f) {
-            float dist = sqrtf(minDistSq) - carLength;
-            distToCar = (dist > 0.0f) ? dist : 0.0f;
-        }
+        PROFILE_START(nearestCarStart);
+        float distToCar = nearestCarGap(v);
+        PROFILE_END(totalNearestCarTime, nearestCarStart);
 
         // Скорость и ускорение
+        PROFILE_START(movementStart);
         float desiredSpeed = VEHICLE_MAX_SPEED;
         float obstacleDist = distToCar;
         if (mustStopForRed && distToStopLine < obstacleDist) obstacleDist = distToStopLine;
 
-        if (obstacleDist < 200.0f) {
+        if (obstacleDist < BRAKING_DISTANCE) {
             float maxSafe = sqrtf(VEHICLE_DECELERATION * obstacleDist);
             if (maxSafe < desiredSpeed) desiredSpeed = maxSafe;
         }
@@ -256,6 +337,7 @@ static void moveVehicles(float dt) {
         }
 
         //  Движение и удаление
+        Vehicle** oldCell = vehicleCell(v);
         float move = v->speed * dt;
         float prevX = v->x, prevY = v->y;
         v->x += v->dirX * move;
@@ -265,13 +347,18 @@ static void moveVehicles(float dt) {
         int gy = (int)(v->y / 40.0f);
 
         if (gx < 0 || gx >= MAP_WIDTH || gy < 0 || gy >= MAP_HEIGHT || gameMap[gy][gx] == TILE_GRASS) {
+            removeFromCell(oldCell, v);
             deleteVehicle(v);
             carsPassedCount++;
+            PROFILE_END(totalMovementTime, movementStart);
             v = nextVehicle;
             continue;
         }
 
+        PROFILE_END(totalMovementTime, movementStart);
+
         // Повороты и центрирование
+        PROFILE_START(turnStart);
         int tile = gameMap[gy][gx];
         float centerX = (float)gx * 40.0f + 20.0f;
         float centerY = (float)gy * 40.0f + 20.0f;
@@ -339,6 +426,14 @@ static void moveVehicles(float dt) {
             v->y += v->dirY * remaining;
         }
 
+        PROFILE_END(totalTurnTime, turnStart);
+
+        // Следующая машина должна видеть положение после поворота.
+        Vehicle** newCell = vehicleCell(v);
+        if (oldCell != newCell) {
+            removeFromCell(oldCell, v);
+            addToCell(newCell, v);
+        }
         v = nextVehicle; // Переходим к следующей машине в списке
     }
 }
@@ -347,9 +442,12 @@ static void checkVehicleCollisions(void) {
     if (!vehicleList || !vehicleList->next) return;
 
     // Вычисляем хитбоксы всех автомобилей
+    PROFILE_START(hitboxStart);
     size_t count = prepareCollisionData();
+    PROFILE_END(totalHitboxTime, hitboxStart);
 
     // Проверяем столкновения по готовым данным
+    PROFILE_START(collisionStart);
     for (size_t i = 0; i < count; i++) {
         Vehicle* v = collisionData[i].vehicle;
         CarHitbox body = collisionData[i].body;
@@ -371,6 +469,7 @@ static void checkVehicleCollisions(void) {
             if (currentLevel != 0) lives--;
         }
     }
+    PROFILE_END(totalCollisionTime, collisionStart);
 }
 
 void updateVehicles(float dt) {
